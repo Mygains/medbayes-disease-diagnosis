@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="基于贝叶斯网络与变量消元的 DDXPlus 疾病诊断教学系统">
+  <title>MedBayes Lab · 贝叶斯疾病诊断系统</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f766e'/%3E%3Cpath d='M18 33h9l4-11 6 22 4-11h5' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <div class="page-ambient" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#workspace" aria-label="MedBayes Lab 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" role="img">
+            <rect x="1" y="1" width="30" height="30" rx="9" fill="currentColor"/>
+            <path d="M7 17h5l2.5-6.5L18.5 23l3-6H25" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="brand-copy">
+          <strong>MedBayes Lab</strong>
+          <small>贝叶斯诊断实验室</small>
+        </span>
+      </a>
+
+      <nav class="main-nav" aria-label="主导航" role="tablist">
+        <button class="nav-item is-active" type="button" role="tab" aria-selected="true" data-view="workspace">诊断工作台</button>
+        <button class="nav-item" type="button" role="tab" aria-selected="false" data-view="network">网络与 CPT</button>
+        <button class="nav-item" type="button" role="tab" aria-selected="false" data-view="evaluation">模型评估</button>
+        <button class="nav-item" type="button" role="tab" aria-selected="false" data-view="about">实验说明</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <span class="model-pill" id="model-status"><i></i><span>正在初始化</span></span>
+        <button class="icon-button" id="export-result" type="button" title="导出当前推理结果为 JSON" aria-label="导出当前推理结果为 JSON">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <!-- ============================== 诊断工作台 ============================== -->
+    <section class="view is-active" id="view-workspace" role="tabpanel" aria-label="诊断工作台">
+      <div class="page-intro workspace-intro">
+        <div class="intro-copy">
+          <span class="eyebrow">BAYESIAN CLINICAL REASONING LAB</span>
+          <h1>用概率理解证据，<span>让诊断过程可解释。</span></h1>
+          <p>在 5 种呼吸道疾病与 16 项症状/风险因素上，从训练计数建立 CPT，再用变量消元精确计算每一类疾病的后验概率。</p>
+        </div>
+        <div class="metric-strip" aria-label="数据集与模型概览">
+          <div class="metric-chip">
+            <span>训练病例</span>
+            <strong id="metric-train">4,000</strong>
+            <small>估计 CPT</small>
+          </div>
+          <div class="metric-chip">
+            <span>留出测试</span>
+            <strong id="metric-test">1,000</strong>
+            <small>独立评估</small>
+          </div>
+          <div class="metric-chip">
+            <span>网络节点</span>
+            <strong>17</strong>
+            <small>1 + 16 条件独立</small>
+          </div>
+          <div class="metric-chip accent">
+            <span>测试准确率</span>
+            <strong id="metric-accuracy">—</strong>
+            <small>变量消元预测</small>
+          </div>
+        </div>
+      </div>
+
+      <div class="workspace-layout">
+        <aside class="panel evidence-panel" aria-labelledby="evidence-title">
+          <div class="panel-heading">
+            <div>
+              <span class="section-kicker">PATIENT EVIDENCE</span>
+              <h2 id="evidence-title">病例证据</h2>
+            </div>
+            <span class="count-badge" id="observed-count">0 / 16 已观测</span>
+          </div>
+
+          <div class="case-loader">
+            <label class="case-field" for="case-input">
+              <span>测试病例</span>
+              <span class="case-input-wrap">
+                <b>test-</b>
+                <input id="case-input" type="number" inputmode="numeric" min="0" max="999" value="547" aria-label="测试病例编号">
+              </span>
+            </label>
+            <button class="button secondary compact" id="load-case" type="button">载入</button>
+            <button class="button ghost compact" id="random-case" type="button" title="随机选择一个测试病例">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3c4 0 6 10 10 10h3m0 0-3-3m3 3-3 3M4 17h3c1.2 0 2.3-.3 3.3-.9M14 7.9c.8-.6 1.8-.9 3-.9h3m0 0-3-3m3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              随机
+            </button>
+          </div>
+
+          <div class="case-context" id="case-context"></div>
+
+          <div class="preset-row" aria-label="快速设置证据">
+            <button class="chip-button" id="preset-full" type="button">完整病例</button>
+            <button class="chip-button" id="preset-positive" type="button">仅保留阳性</button>
+            <button class="chip-button" id="preset-clear" type="button">全部未知</button>
+            <button class="chip-button" id="preset-demo" type="button">教程病例 156</button>
+          </div>
+
+          <div class="evidence-groups" id="evidence-groups"></div>
+
+          <div class="inline-note">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5m0 3.5v.1M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <p><strong>“未知”与“否”不同：</strong>未知表示该证据不参与条件概率相乘，推理时会对隐藏变量求和消元；否是明确观测到了阴性。</p>
+          </div>
+        </aside>
+
+        <section class="results-column" aria-label="诊断结果">
+          <article class="diagnosis-card" id="diagnosis-card">
+            <div class="diagnosis-main">
+              <div class="diagnosis-label">
+                <span class="pulse-dot"></span>
+                当前最可能诊断
+              </div>
+              <div class="diagnosis-title-row">
+                <h2 id="top-disease">—</h2>
+                <span class="disease-code" id="top-code">—</span>
+              </div>
+              <p id="diagnosis-summary">正在根据当前证据计算后验概率…</p>
+              <div class="confidence-track" aria-hidden="true">
+                <span id="top-confidence-bar"></span>
+              </div>
+              <div class="confidence-meta">
+                <span id="top-gap">—</span>
+                <span id="evidence-impact-note">—</span>
+              </div>
+            </div>
+            <div class="diagnosis-score">
+              <span>后验概率</span>
+              <strong id="top-probability">—</strong>
+              <small>P(疾病 | 当前证据)</small>
+            </div>
+            <div class="diagnosis-glow" aria-hidden="true"></div>
+          </article>
+
+          <div class="results-grid">
+            <article class="panel posterior-panel">
+              <div class="panel-heading compact-heading">
+                <div>
+                  <span class="section-kicker">POSTERIOR</span>
+                  <h2>疾病后验分布</h2>
+                </div>
+                <span class="panel-hint">按概率降序</span>
+              </div>
+              <div class="posterior-list" id="posterior-list"></div>
+            </article>
+
+            <article class="panel drivers-panel">
+              <div class="panel-heading compact-heading">
+                <div>
+                  <span class="section-kicker">EVIDENCE EFFECT</span>
+                  <h2>关键证据贡献</h2>
+                </div>
+                <span class="panel-hint">相对第二名</span>
+              </div>
+              <div class="driver-intro" id="driver-intro"></div>
+              <div class="driver-list" id="driver-list"></div>
+            </article>
+          </div>
+
+          <article class="panel trace-panel">
+            <div class="panel-heading compact-heading">
+              <div>
+                <span class="section-kicker">VARIABLE ELIMINATION</span>
+                <h2>精确推理与消元追踪</h2>
+              </div>
+              <div class="trace-summary" id="trace-summary"></div>
+            </div>
+            <div class="trace-equation" id="trace-equation">
+              P(D | e) ∝ Σ<sub>h</sub> P(D) ∏ P(e<sub>i</sub> | D)
+            </div>
+            <div class="trace-content" id="trace-content"></div>
+          </article>
+        </section>
+      </div>
+    </section>
+
+    <!-- ============================== 网络与 CPT ============================== -->
+    <section class="view" id="view-network" role="tabpanel" aria-label="网络与 CPT" hidden>
+      <div class="page-intro slim-intro">
+        <div class="intro-copy">
+          <span class="eyebrow">GRAPHICAL MODEL</span>
+          <h1>17 节点条件独立网络</h1>
+          <p>疾病类别是唯一的隐藏父节点，16 项二元证据在给定疾病后条件独立。点击任意证据节点，检查它的条件概率表与训练计数。</p>
+        </div>
+        <div class="formula-card" aria-label="贝叶斯网络联合分布公式">
+          <span>联合分布分解</span>
+          <strong>P(D, E₁, …, E₁₆) = P(D) ∏ᵢ P(Eᵢ | D)</strong>
+        </div>
+      </div>
+
+      <div class="network-layout">
+        <article class="panel network-panel">
+          <div class="panel-heading compact-heading">
+            <div>
+              <span class="section-kicker">TOPOLOGY</span>
+              <h2>网络结构</h2>
+            </div>
+            <div class="network-legend">
+              <span><i class="legend-dot disease"></i>疾病节点</span>
+              <span><i class="legend-dot symptom"></i>症状</span>
+              <span><i class="legend-dot risk"></i>风险因素</span>
+            </div>
+          </div>
+          <div class="network-canvas" id="network-canvas"></div>
+        </article>
+
+        <aside class="network-side">
+          <article class="panel prior-panel">
+            <div class="panel-heading compact-heading">
+              <div>
+                <span class="section-kicker">PRIOR</span>
+                <h2>疾病先验分布</h2>
+              </div>
+              <span class="panel-hint">α = 1</span>
+            </div>
+            <div class="prior-note">训练集对 5 类疾病等量抽样，因此平滑后的先验均为 20%。真实发病率不能由这份教学子集推断。</div>
+            <div class="prior-list" id="prior-list"></div>
+          </article>
+
+          <article class="panel cpt-panel">
+            <div class="panel-heading compact-heading">
+              <div>
+                <span class="section-kicker">CONDITIONAL PROBABILITY TABLE</span>
+                <h2 id="cpt-title">E_123 · COPD 史</h2>
+              </div>
+              <select class="feature-select" id="feature-select" aria-label="选择要查看的证据节点"></select>
+            </div>
+            <p class="cpt-explainer" id="cpt-explainer"></p>
+            <div class="cpt-table-wrap" id="cpt-table"></div>
+          </article>
+        </aside>
+      </div>
+
+      <div class="concept-grid">
+        <article class="concept-card">
+          <span class="concept-number">01</span>
+          <h3>只从训练集计数</h3>
+          <p>P(D = d) 与 P(Eᵢ = 1 | D = d) 由 4,000 条训练记录直接计数，并对每种状态加 α 个伪计数，避免零概率吞掉整个联合分布。</p>
+        </article>
+        <article class="concept-card">
+          <span class="concept-number">02</span>
+          <h3>把 CPT 变成因子</h3>
+          <p>每个节点保存变量作用域和所有赋值的权重。固定证据就是过滤行，合并因子是匹配共享变量后相乘，消元是把某变量的各行相加。</p>
+        </article>
+        <article class="concept-card">
+          <span class="concept-number">03</span>
+          <h3>条件独立是简化假设</h3>
+          <p>给定疾病后，模型假设各症状/风险因素不再互相影响。它能解释“证据如何改变疾病概率”，但不能直接解释为医学因果关系。</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============================== 模型评估 ============================== -->
+    <section class="view" id="view-evaluation" role="tabpanel" aria-label="模型评估" hidden>
+      <div class="page-intro slim-intro">
+        <div class="intro-copy">
+          <span class="eyebrow">HELD-OUT EVALUATION</span>
+          <h1>在 1,000 条留出病例上验证</h1>
+          <p>完整 16 项证据输入变量消元推理器；真实标签只在预测完成后用于核对准确率、F1 与混淆矩阵。</p>
+        </div>
+        <div class="eval-protocol">
+          <span>评估协议</span>
+          <strong>train → 估计 CPT　|　test → 仅前向推理</strong>
+        </div>
+      </div>
+
+      <div class="eval-kpis" id="eval-kpis"></div>
+
+      <div class="evaluation-grid">
+        <article class="panel confusion-panel">
+          <div class="panel-heading compact-heading">
+            <div>
+              <span class="section-kicker">CONFUSION MATRIX</span>
+              <h2>混淆矩阵</h2>
+            </div>
+            <span class="panel-hint">行：真实类别　列：预测类别</span>
+          </div>
+          <div class="confusion-wrap" id="confusion-matrix"></div>
+        </article>
+
+        <article class="panel class-panel">
+          <div class="panel-heading compact-heading">
+            <div>
+              <span class="section-kicker">PER-CLASS QUALITY</span>
+              <h2>分类别指标</h2>
+            </div>
+            <span class="panel-hint">Precision / Recall / F1</span>
+          </div>
+          <div class="class-metrics" id="class-metrics"></div>
+        </article>
+      </div>
+
+      <div class="evaluation-grid lower-grid">
+        <article class="panel chart-panel">
+          <div class="panel-heading compact-heading">
+            <div>
+              <span class="section-kicker">EVIDENCE ABLATION</span>
+              <h2>证据组消融</h2>
+            </div>
+            <span class="panel-hint">同一 CPT，改变输入证据</span>
+          </div>
+          <p class="chart-explainer">比较完整 16 项证据、仅症状、仅风险因素与完全不观测时的准确率，理解不同证据组的贡献。</p>
+          <div class="ablation-chart" id="ablation-chart"></div>
+        </article>
+
+        <article class="panel chart-panel">
+          <div class="panel-heading compact-heading">
+            <div>
+              <span class="section-kicker">SMOOTHING SENSITIVITY</span>
+              <h2>平滑系数 α 敏感性</h2>
+            </div>
+            <span class="panel-hint">Laplace 平滑</span>
+          </div>
+          <p class="chart-explainer">α 越小越贴近训练频率；α 越大，概率越向均匀分布收缩。当前实验使用 α = 1。</p>
+          <div class="alpha-chart" id="alpha-chart"></div>
+        </article>
+      </div>
+
+      <article class="panel evaluation-note">
+        <div class="note-icon" aria-hidden="true">i</div>
+        <div>
+          <h3>如何阅读这组结果</h3>
+          <p>这份数据是每类等量抽样的 5 类教学子集，所以 97.8% 的准确率只说明模型在这个封闭子集和条件独立假设下表现良好；它不代表真实门急诊场景中的诊断能力。原始文件未提供抽样脚本与种子，本地行号也不是患者 ID。</p>
+        </div>
+      </article>
+    </section>
+
+    <!-- ============================== 实验说明 ============================== -->
+    <section class="view" id="view-about" role="tabpanel" aria-label="实验说明" hidden>
+      <div class="page-intro slim-intro">
+        <div class="intro-copy">
+          <span class="eyebrow">FROM ZERO TO WORKING SYSTEM</span>
+          <h1>一套从计数到后验的完整实现</h1>
+          <p>系统只使用原生 HTML、CSS 与 JavaScript，无第三方运行时依赖；直接双击 <code>index.html</code> 或通过本地静态服务器即可运行。</p>
+        </div>
+        <div class="repo-callout">
+          <span>核心算法</span>
+          <strong>src/core.js</strong>
+          <small>约 500 行 · 浏览器 / Node 共用</small>
+        </div>
+      </div>
+
+      <div class="pipeline" aria-label="算法流程">
+        <article class="pipeline-step">
+          <span class="step-index">01</span>
+          <div class="step-icon decode"></div>
+          <h3>解码数据</h3>
+          <p>用 <code>(mask &gt;&gt; bit) &amp; 1</code> 展开 16 位证据掩码，得到 4,000 训练 / 1,000 测试结构化病例。</p>
+        </article>
+        <article class="pipeline-step">
+          <span class="step-index">02</span>
+          <div class="step-icon estimate"></div>
+          <h3>估计 CPT</h3>
+          <p>按疾病计数估计先验，按“疾病 × 证据”计数估计似然，并执行拉普拉斯平滑。</p>
+        </article>
+        <article class="pipeline-step">
+          <span class="step-index">03</span>
+          <div class="step-icon factor"></div>
+          <h3>构造因子</h3>
+          <p>把每个 CPT 转成显式赋值表，固定已知证据，保留未观测变量等待边缘化。</p>
+        </article>
+        <article class="pipeline-step">
+          <span class="step-index">04</span>
+          <div class="step-icon eliminate"></div>
+          <h3>变量消元</h3>
+          <p>逐步合并含目标隐藏变量的因子，对该变量求和，再继续处理下一个隐藏变量。</p>
+        </article>
+        <article class="pipeline-step">
+          <span class="step-index">05</span>
+          <div class="step-icon diagnose"></div>
+          <h3>归一化与评估</h3>
+          <p>除以证据联合概率 Z 得到后验排序，并在留出集上统计准确率、F1 与混淆矩阵。</p>
+        </article>
+      </div>
+
+      <div class="about-grid">
+        <article class="panel about-card">
+          <span class="section-kicker">CORE FUNCTIONS</span>
+          <h2>核心函数与职责</h2>
+          <div class="function-list">
+            <div><code>decodeDataset(raw)</code><span>解析原始数组、位掩码与年龄分组</span></div>
+            <div><code>estimateNetwork(...)</code><span>从训练计数估计先验与 16 张证据 CPT</span></div>
+            <div><code>validateNetwork(model)</code><span>检查拓扑顺序、CPT 完整性与归一化</span></div>
+            <div><code>factorMultiply(a, b)</code><span>匹配共享变量并相乘因子权重</span></div>
+            <div><code>factorSumOut(f, v)</code><span>合并其他变量赋值相同的行并求和</span></div>
+            <div><code>infer(model, query, ev)</code><span>受限因子 → 消元 → 归一化 → 后验</span></div>
+            <div><code>explainEvidence(...)</code><span>用对数似然比解释前两名疾病差异</span></div>
+            <div><code>evaluateNetwork(...)</code><span>测试集预测、混淆矩阵与分类别指标</span></div>
+          </div>
+        </article>
+
+        <article class="panel about-card">
+          <span class="section-kicker">DATA &amp; BOUNDARIES</span>
+          <h2>数据来源与使用边界</h2>
+          <div class="source-card">
+            <div><span>数据集</span><strong>DDXPlus 呼吸道教学子集</strong></div>
+            <div><span>样本</span><strong>5 类疾病 × 800 训练 / 200 测试</strong></div>
+            <div><span>特征</span><strong>12 项症状 + 4 项风险因素</strong></div>
+            <div><span>引用</span><strong>Tchango et al., NeurIPS 2022</strong></div>
+          </div>
+          <ul class="boundary-list">
+            <li><strong>单疾病假设：</strong>模型在 5 类互斥疾病中选一个，不支持共病。</li>
+            <li><strong>条件独立简化：</strong>给定疾病后各证据独立，症状之间的相关性被忽略。</li>
+            <li><strong>非因果模型：</strong>箭头表示概率分解方向，不代表风险因素导致疾病。</li>
+            <li><strong>非临床工具：</strong>仅用于课程实验，不构成医疗建议或临床决策依据。</li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="run-banner">
+        <div>
+          <span class="section-kicker light">REPRODUCE LOCALLY</span>
+          <h2>三步复现本项目</h2>
+          <p>无需安装任何 npm 依赖；Node 仅用于运行自动化测试。</p>
+        </div>
+        <div class="command-list">
+          <code><b>1</b> 直接打开 index.html</code>
+          <code><b>2</b> 或运行 python -m http.server 8000</code>
+          <code><b>3</b> node tests/bayes.test.cjs</code>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>MedBayes Lab · 人工智能导论课程实验 · 仅用于教学，不构成医疗建议或临床决策依据</p>
+    <p>数据来源：<a href="https://github.com/mila-iqia/ddxplus" target="_blank" rel="noreferrer">DDXPlus</a>（CC BY 4.0）</p>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="data/ddxplus.js"></script>
+  <script src="src/core.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
